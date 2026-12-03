@@ -158,6 +158,35 @@ pub enum DockMagnify {
     Full,
 }
 
+/// Backdrop strip behind the Dock in the reserved screen band while a maximised window is on that monitor (or always one bar).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DockMaximizedBackdrop {
+    /// No backdrop strip behind the floating islands.
+    #[default]
+    Off,
+    /// Liquid HyperGlass bar stretching from the middle island's rounded glass to fill the reserved band borderlessly.
+    MergeBar,
+    /// Always one merged bar across the reserved band, even without a maximised window (still hidden in full screen and while tucked; issue 984).
+    AlwaysBar,
+    /// Live DWM Acrylic blur with a subtle theme tint.
+    Blur,
+    /// Seamless near-opaque theme bar with a subtle 1 px edge hairline and smooth fade.
+    Solid,
+}
+
+impl DockMaximizedBackdrop {
+    /// Whether the backdrop host's background tasks should run (nothing runs while Off; issue 1065).
+    pub fn is_on(self) -> bool {
+        self != DockMaximizedBackdrop::Off
+    }
+
+    /// Whether this choice depends on watching for maximised windows (`ZoomWatch` in `dock::thin`).
+    pub fn needs_maximized_watch(self) -> bool {
+        matches!(self, DockMaximizedBackdrop::MergeBar | DockMaximizedBackdrop::Blur | DockMaximizedBackdrop::Solid)
+    }
+}
+
 impl DockMagnify {
     /// What the dock's magnification takes.
     pub fn strength(self) -> rf_win::dock::magnify::Strength {
@@ -1192,6 +1221,8 @@ pub struct Settings {
     pub dock_enabled: bool,
     /// The dock keeps other windows from going under it (it registers as an application desktop toolbar).
     pub dock_reserve: bool,
+    /// Backdrop strip behind the Dock in the reserved screen band while a maximised window is on that monitor.
+    pub dock_maximized_backdrop: DockMaximizedBackdrop,
     /// Place the dock on the bottom or right edge.
     pub dock_position: DockPosition,
     /// The city the dock's weather is for. Empty: no weather and no network request.
@@ -1620,6 +1651,7 @@ impl Default for Settings {
             palette_folder_history: true,
             dock_enabled: false,
             dock_reserve: true,
+            dock_maximized_backdrop: DockMaximizedBackdrop::Off,
             dock_position: DockPosition::Bottom,
             dock_weather_city: String::new(),
             dock_weather_location: false,
@@ -2856,6 +2888,22 @@ dock_own_notifications = 3
         assert_eq!(back.dock_weather_city, "Erzincan");
         assert_eq!(back.dock_position, DockPosition::Right);
         assert_eq!(back.dock_position.edge(), rf_win::dock::layout::DockEdge::Right);
+        assert_eq!(Settings::default().dock_maximized_backdrop, super::DockMaximizedBackdrop::Off);
+        assert!(!super::DockMaximizedBackdrop::Off.is_on());
+        assert!(!super::DockMaximizedBackdrop::Off.needs_maximized_watch());
+        assert!(super::DockMaximizedBackdrop::AlwaysBar.is_on());
+        assert!(!super::DockMaximizedBackdrop::AlwaysBar.needs_maximized_watch());
+        for mode in [
+            super::DockMaximizedBackdrop::MergeBar,
+            super::DockMaximizedBackdrop::AlwaysBar,
+            super::DockMaximizedBackdrop::Blur,
+            super::DockMaximizedBackdrop::Solid,
+        ] {
+            let m = Settings { dock_maximized_backdrop: mode, ..Default::default() };
+            let back_m = Settings::parse_lenient(&toml::to_string_pretty(&m).unwrap()).unwrap();
+            assert_eq!(back_m.dock_maximized_backdrop, mode);
+            assert!(mode.is_on());
+        }
     }
 
     #[test]
